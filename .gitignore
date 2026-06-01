@@ -1,0 +1,19 @@
+# Build artifacts
+benchmark/build/
+blis/obj/
+blis/lib/
+blis/include/
+blis/install/
+*.o
+*.so
+*.so.*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db

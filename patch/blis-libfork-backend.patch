@@ -1,0 +1,131 @@
+diff --git a/frame/include/bli_config_macro_defs.h b/frame/include/bli_config_macro_defs.h
+index 86b41b80..7ae768e5 100644
+--- a/frame/include/bli_config_macro_defs.h
++++ b/frame/include/bli_config_macro_defs.h
+@@ -119,13 +119,21 @@
+   // Default behavior is disabled.
+ #endif
+ 
++// Enable multithreading via libfork.
++#ifdef BLIS_ENABLE_LIBFORK
++  // Requires C++20 and -fcoroutines
++#else
++  // Default behavior is disabled.
++#endif
++
+ // Here, we define BLIS_ENABLE_MULTITHREADING if either OpenMP
+ // or pthreads are enabled. This macro is useful in situations when
+ // we want to detect use of either OpenMP or pthreads, or both (as
+ // opposed to neither being used).
+ #if defined ( BLIS_ENABLE_OPENMP )   || \
+     defined ( BLIS_ENABLE_PTHREADS ) || \
+-    defined ( BLIS_ENABLE_HPX )
++    defined ( BLIS_ENABLE_HPX )      || \
++    defined ( BLIS_ENABLE_LIBFORK )
+   #define BLIS_ENABLE_MULTITHREADING
+ #endif
+ 
+diff --git a/frame/include/bli_type_defs.h b/frame/include/bli_type_defs.h
+index 758f9eb3..e6c71e30 100644
+--- a/frame/include/bli_type_defs.h
++++ b/frame/include/bli_type_defs.h
+@@ -604,6 +604,7 @@ typedef enum timpl_e
+ 	BLIS_OPENMP,
+ 	BLIS_POSIX,
+ 	BLIS_HPX,
++	BLIS_LIBFORK,
+ 
+ 	// BLIS_NUM_THREAD_IMPLS must be last!
+ 	BLIS_NUM_THREAD_IMPLS
+diff --git a/frame/thread/bli_thrcomm.c b/frame/thread/bli_thrcomm.c
+index 30257db3..4766440f 100644
+--- a/frame/thread/bli_thrcomm.c
++++ b/frame/thread/bli_thrcomm.c
+@@ -88,6 +88,12 @@ static thrcomm_init_ft init_fpa[ BLIS_NUM_THREAD_IMPLS ] =
+ 	                bli_thrcomm_init_hpx,
+ #else
+ 	                NULL,
++#endif
++	[BLIS_LIBFORK] =
++#if   defined(BLIS_ENABLE_LIBFORK)
++	                bli_thrcomm_init_libfork,
++#else
++	                NULL,
+ #endif
+ };
+ static thrcomm_cleanup_ft cleanup_fpa[ BLIS_NUM_THREAD_IMPLS ] =
+@@ -110,6 +116,12 @@ static thrcomm_cleanup_ft cleanup_fpa[ BLIS_NUM_THREAD_IMPLS ] =
+ 	                bli_thrcomm_cleanup_hpx,
+ #else
+ 	                NULL,
++#endif
++	[BLIS_LIBFORK] =
++#if   defined(BLIS_ENABLE_LIBFORK)
++	                bli_thrcomm_cleanup_libfork,
++#else
++	                NULL,
+ #endif
+ };
+ static thrcomm_barrier_ft barrier_fpa[ BLIS_NUM_THREAD_IMPLS ] =
+@@ -132,6 +144,12 @@ static thrcomm_barrier_ft barrier_fpa[ BLIS_NUM_THREAD_IMPLS ] =
+ 	                bli_thrcomm_barrier_hpx,
+ #else
+ 	                NULL,
++#endif
++	[BLIS_LIBFORK] =
++#if   defined(BLIS_ENABLE_LIBFORK)
++	                bli_thrcomm_barrier_libfork,
++#else
++	                NULL,
+ #endif
+ };
+ 
+diff --git a/frame/thread/bli_thrcomm.h b/frame/thread/bli_thrcomm.h
+index 6bbea8ad..24d2754d 100644
+--- a/frame/thread/bli_thrcomm.h
++++ b/frame/thread/bli_thrcomm.h
+@@ -150,6 +150,7 @@ typedef struct thrcomm_s
+ #include "bli_thrcomm_openmp.h"
+ #include "bli_thrcomm_pthreads.h"
+ #include "bli_thrcomm_hpx.h"
++#include "bli_thrcomm_libfork.h"
+ 
+ // Define a function pointer type for each of the functions that are
+ // "overloaded" by each method of multithreading.
+diff --git a/frame/thread/bli_thread.c b/frame/thread/bli_thread.c
+index 8556cd79..7b7856fb 100644
+--- a/frame/thread/bli_thread.c
++++ b/frame/thread/bli_thread.c
+@@ -67,6 +67,12 @@ static thread_launch_t thread_launch_fpa[ BLIS_NUM_THREAD_IMPLS ] =
+ 	                bli_thread_launch_hpx,
+ #else
+ 	                NULL,
++#endif
++	[BLIS_LIBFORK] =
++#if   defined(BLIS_ENABLE_LIBFORK)
++		                bli_thread_launch_libfork,
++#else
++		                NULL,
+ #endif
+ };
+ 
+@@ -707,6 +713,7 @@ static const char* bli_timpl_string[BLIS_NUM_THREAD_IMPLS] =
+ 	[BLIS_OPENMP] = "openmp",
+ 	[BLIS_POSIX]  = "pthreads",
+ 	[BLIS_HPX]    = "hpx",
++	[BLIS_LIBFORK] = "libfork",
+ };
+ 
+ const char* bli_thread_get_thread_impl_str( timpl_t ti )
+diff --git a/frame/thread/bli_thread.h b/frame/thread/bli_thread.h
+index 06693365..edf0ebbf 100644
+--- a/frame/thread/bli_thread.h
++++ b/frame/thread/bli_thread.h
+@@ -50,6 +50,7 @@ typedef void (*thread_func_t)( thrcomm_t* gl_comm, dim_t tid, const void* params
+ #include "bli_thread_openmp.h"
+ #include "bli_thread_pthreads.h"
+ #include "bli_thread_hpx.h"
++#include "bli_thread_libfork.h"
+ #include "bli_thread_single.h"
+ 
+ // Initialization-related prototypes.
